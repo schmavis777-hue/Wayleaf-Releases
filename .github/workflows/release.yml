@@ -1,0 +1,21 @@
+# The private build sends finished files in parts to the branch "incoming". This makes a release of them.
+name: Release
+on: { push: { branches: [incoming] } }
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          v=$(cat version); mkdir out; cp parts/latest.json* out/
+          for f in $(ls parts | sed -n 's/\.part00$//p'); do cat parts/$f.part* > out/$f; done
+          python3 - <<'P'
+          import hashlib, json
+          for f in json.load(open('out/latest.json'))['files'].values():
+              assert hashlib.sha256(open('out/' + f['name'], 'rb').read()).hexdigest() == f['sha256'], f['name']
+          P
+          git fetch -q --depth 1 origin main
+          gh release create "v$v" out/* --target "$(git rev-parse FETCH_HEAD)" --latest --title "Wayleaf $v" --notes "**Windows:** Wayleaf-Setup.exe. **Android:** Wayleaf-android.apk. **Lumen OS, Debian, Ubuntu, Mint:** Wayleaf-linux-amd64.deb. **Other Linux:** unpack Wayleaf-linux-x86_64.tar.gz and run sudo ./install.sh."
+          git push -q origin --delete incoming
+        env: { GH_TOKEN: '${{ github.token }}' }
